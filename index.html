@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amazon Vine 180-Day Rolling Tier Analyzer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for Multi-Year .xlsx Parsing -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- Google Font: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom scrollbar for sleek financial terminal look */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.8);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Toast Notification Banner (No alert() used) -->
+  <div id="toastBanner" class="fixed bottom-4 right-4 z-50 hidden transform transition-all duration-300">
+    <div id="toastContent" class="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 text-sm font-medium text-slate-100 shadow-2xl backdrop-blur">
+      <span id="toastIcon" class="text-emerald-400">●</span>
+      <span id="toastMessage">Action completed</span>
+    </div>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+    <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 font-bold text-lg">
+          180d
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Amazon Vine 180-Day Rolling Tier Analyzer</h1>
+            <span class="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
+              Jan 6, 2027 Policy Ready
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Continuous 180-day Gold Tier (≥80 reviews &amp; ≥90%) &amp; Active Standing (≥80%) Roll-Off Forecaster</p>
+        </div>
+      </div>
+
+      <!-- Quick Header Actions -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnLoadSample" type="button" class="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition">
+          Load Sample Data
+        </button>
+        <button id="btnExportJson" type="button" class="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition" title="Export manual lists & settings as JSON backup">
+          Backup JSON
+        </button>
+        <label class="cursor-pointer rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700/80 transition" title="Restore JSON backup">
+          Restore JSON
+          <input id="inputRestoreJson" type="file" accept=".json" class="hidden" />
+        </label>
+        <button id="btnExportCsv" type="button" class="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-500 transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+          Export Projection CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 space-y-6">
+
+    <!-- Top KPI Summary Strip -->
+    <section class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+      <!-- KPI 1: Rolling 180d Net Orders -->
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">180d Net Orders</span>
+          <span id="kpiCancelledBadge" class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400 tabular-nums">0 cancelled netted</span>
+        </div>
+        <div id="kpiNetOrders" class="mt-2 text-2xl font-bold text-white tabular-nums">0</div>
+        <p id="kpiOrdersSub" class="mt-1 text-xs text-slate-400 tabular-nums">Window: — to —</p>
+      </div>
+
+      <!-- KPI 2: Rolling 180d Approved Reviews -->
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">180d Approved Reviews</span>
+          <span id="kpiMinReqBadge" class="rounded bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300 tabular-nums">Min: 80</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiApprovedReviews" class="text-2xl font-bold text-white tabular-nums">0</span>
+          <span id="kpiReviewSurplus" class="text-xs font-semibold text-emerald-400 tabular-nums">+0 vs min</span>
+        </div>
+        <p id="kpiUnreviewedSub" class="mt-1 text-xs text-slate-400 tabular-nums">0 awaiting review in window</p>
+      </div>
+
+      <!-- KPI 3: Current 180d Review Rate -->
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">180d Review Rate</span>
+          <span id="kpiTargetBadge" class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 tabular-nums">Gold: 90.0%</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <span id="kpiReviewPct" class="text-2xl font-bold text-white tabular-nums">0.00%</span>
+          <span id="kpiPctSpread" class="text-xs font-semibold text-emerald-400 tabular-nums">+0.00%</span>
+        </div>
+        <p id="kpiFloorSub" class="mt-1 text-xs text-slate-400 tabular-nums">Active floor: 80.0% (+0.00%)</p>
+      </div>
+
+      <!-- KPI 4: Unreviewed Cushion to 90% Gold -->
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Cushion to 90.0% Gold</span>
+          <span class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400">Order Buffer</span>
+        </div>
+        <div id="kpiCushionValue" class="mt-2 text-2xl font-bold text-emerald-400 tabular-nums">0 orders</div>
+        <p id="kpiCushionSub" class="mt-1 text-xs text-slate-400">Additional unreviewed orders absorbable</p>
+      </div>
+
+      <!-- KPI 5: Tier & Standing Status -->
+      <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Tier Standing</span>
+          <span id="kpiStatusBadge" class="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+            Safe (Gold)
+          </span>
+        </div>
+        <div id="kpiStatusHeadline" class="mt-2 text-sm font-semibold text-slate-100">All thresholds met</div>
+        <p id="kpiNextRollSub" class="mt-1 text-xs text-slate-400 tabular-nums">Tonight roll-off: 0 orders</p>
+      </div>
+    </section>
+
+    <!-- Main Grid: Left Control & Input Rail (4 cols) + Right Chart & 21-Day Table (8 cols) -->
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+
+      <!-- LEFT COLUMN: Data Uploads, Policy Settings & Manual Lists -->
+      <div class="space-y-5 xl:col-span-4">
+
+        <!-- Card 1: Multi-Year Itemized Report Upload -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white">1. Vine Itemized Reports (.xlsx / .csv)</h2>
+            <button id="btnClearReports" type="button" class="text-xs text-slate-400 hover:text-rose-400 transition">Clear Files</button>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">
+            Upload one or multiple reports (e.g., <code class="text-slate-300">Itemized_Report_2026.xlsx</code> + <code class="text-slate-300">2027.xlsx</code>) so the 180-day window crosses Jan 1 seamlessly. Cancellations are automatically netted out.
+          </p>
+
+          <label id="dropZone" class="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/60 px-4 py-5 text-center cursor-pointer hover:border-indigo-500/60 hover:bg-slate-900/90 transition">
+            <svg class="h-7 w-7 text-indigo-400 mb-1.5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+            <span class="text-xs font-semibold text-slate-200">Click to select or drop .xlsx / .csv files</span>
+            <span class="mt-0.5 text-[11px] text-slate-400">Auto-deduplicates by Order Number &amp; Order Type</span>
+            <input id="inputReportFiles" type="file" accept=".xlsx,.xls,.csv" multiple class="hidden" />
+          </label>
+
+          <!-- Loaded File List -->
+          <div id="loadedFilesList" class="mt-3 space-y-1.5 text-xs">
+            <div class="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-slate-400">
+              No report files loaded yet. Upload your .xlsx report or click <strong class="text-slate-200">Load Sample Data</strong>.
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: Rolling Window & Policy Controls -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 class="text-sm font-semibold text-white">2. Policy &amp; Window Controls</h2>
+            <button id="btnJumpJan6" type="button" class="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/25 transition">
+              Jump to Jan 6, 2027
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">As-Of Date</label>
+              <input id="cfgAsOfDate" type="date" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Rolling Window (Days)</label>
+              <input id="cfgWindowDays" type="number" min="30" max="365" value="180" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Gold Min Reviews</label>
+              <input id="cfgGoldMinReviews" type="number" min="1" max="500" value="80" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Reviews Warning Buffer</label>
+              <input id="cfgWarnMinReviews" type="number" min="1" max="500" value="83" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Gold Rate Target (%)</label>
+              <input id="cfgGoldPct" type="number" step="0.1" min="50" max="100" value="90.0" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Rate Warning Buffer (%)</label>
+              <input id="cfgWarnPct" type="number" step="0.1" min="50" max="100" value="91.5" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block text-slate-400 mb-1">Active Standing Floor</label>
+              <select id="cfgActiveFloor" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none">
+                <option value="80.0" selected>80.0% (Jan 6, 2027+)</option>
+                <option value="60.0">60.0% (Pre-Jan 6, 2027)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Projection Horizon</label>
+              <select id="cfgHorizonDays" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none">
+                <option value="14">14 Days</option>
+                <option value="21" selected>21 Days (Default)</option>
+                <option value="30">30 Days</option>
+                <option value="60">60 Days</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Account Page Calibration / Cross-Check -->
+          <div class="mt-4 border-t border-slate-800 pt-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-slate-300">Vine Account Page Cross-Check (Optional)</span>
+              <span id="accountDeltaBadge" class="text-[11px] text-slate-400 tabular-nums">Not set</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Account Approved Reviews</label>
+                <input id="cfgAcctReviews" type="number" min="0" placeholder="e.g., 462" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Account Review %</label>
+                <input id="cfgAcctPct" type="number" step="0.1" min="0" max="100" placeholder="e.g., 98.0" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Unreviewed / Awaiting Review Items (From .xlsx Orders) -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-semibold text-white">3. Awaiting Review List (In .xlsx Report)</h2>
+            <span id="unreviewedCountBadge" class="rounded bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300 tabular-nums">0 items</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">
+            All non-cancelled orders in your <code class="text-slate-300">.xlsx</code> report count as <strong class="text-slate-200">Approved</strong> unless listed below. Add Order Numbers or ASINs still awaiting delivery/review, plus an optional expected approval date to model future jumps.
+          </p>
+
+          <!-- Quick Add Form -->
+          <form id="formAddUnreviewed" class="space-y-2 mb-3">
+            <div class="grid grid-cols-12 gap-2">
+              <input id="inUnrevId" type="text" required placeholder="Order # or ASIN (e.g., B0HFZTM1B5)" class="col-span-7 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              <input id="inUnrevExpDate" type="date" title="Expected Review Approval Date (optional)" class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+            <div class="flex gap-2">
+              <input id="inUnrevNote" type="text" placeholder="Item name / note (optional)" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              <button type="submit" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition">
+                Add
+              </button>
+            </div>
+          </form>
+
+          <!-- Bulk Paste Helper -->
+          <details class="mb-3 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-xs">
+            <summary class="cursor-pointer font-medium text-slate-300 hover:text-white">Bulk Paste Order IDs / ASINs</summary>
+            <textarea id="bulkUnrevText" rows="3" placeholder="Paste one Order # or ASIN per line..." class="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"></textarea>
+            <div class="mt-2 flex justify-end">
+              <button id="btnBulkAddUnrev" type="button" class="rounded-md bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700">
+                Add All Lines
+              </button>
+            </div>
+          </details>
+
+          <!-- Unreviewed Items List -->
+          <div id="unreviewedListContainer" class="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs"></div>
+        </div>
+
+        <!-- Card 4: Manual Pending / Recent Claims (Not Yet in .xlsx) -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-semibold text-white">4. Recent / Planned Orders (Not Yet in .xlsx)</h2>
+            <span id="manualOrdersBadge" class="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-300 tabular-nums">0 orders</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">
+            Just like your CAP analyzer's Back-Orders list: log recent claims not yet posted to your <code class="text-slate-300">.xlsx</code> report (or hypothetical future picks) to see their exact impact on your 180-day review %.
+          </p>
+
+          <form id="formAddManualOrder" class="space-y-2 mb-3">
+            <div class="grid grid-cols-12 gap-2">
+              <input id="inManOrderDate" type="date" required title="Order Date" class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+              <select id="inManStatus" class="col-span-7 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none">
+                <option value="pending">Awaiting Delivery / Review</option>
+                <option value="approved">Already Approved</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-12 gap-2">
+              <input id="inManName" type="text" required placeholder="Item description (e.g., Voice Recorder)" class="col-span-7 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none" />
+              <input id="inManExpApproval" type="date" title="Expected Approval Date (optional)" class="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 tabular-nums focus:border-indigo-500 focus:outline-none" />
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="w-full rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition">
+                + Add Manual Order
+              </button>
+            </div>
+          </form>
+
+          <div id="manualOrdersContainer" class="max-h-52 overflow-y-auto space-y-1.5 pr-1 text-xs"></div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN: Trajectory Chart + 21-Day Rolling Projection Table -->
+      <div class="space-y-6 xl:col-span-8">
+
+        <!-- Trajectory Chart Card -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Projected 180-Day Review Rate Trajectory</h2>
+              <p class="text-xs text-slate-400">Daily rolling review percentage as 180-day-old orders expire and expected reviews approve</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-4 text-[11px]">
+              <span class="flex items-center gap-1.5 text-indigo-300">
+                <span class="inline-block h-2.5 w-2.5 rounded-full bg-indigo-400"></span> Projected Review %
+              </span>
+              <span class="flex items-center gap-1.5 text-amber-300">
+                <span class="inline-block h-0.5 w-4 bg-amber-400"></span> Warning Buffer
+              </span>
+              <span class="flex items-center gap-1.5 text-emerald-300">
+                <span class="inline-block h-0.5 w-4 bg-emerald-400"></span> Gold Target (90%)
+              </span>
+              <span class="flex items-center gap-1.5 text-rose-400">
+                <span class="inline-block h-0.5 w-4 bg-rose-500"></span> Active Floor (80%)
+              </span>
+            </div>
+          </div>
+
+          <div class="relative w-full h-64 sm:h-72 rounded-xl border border-slate-800/80 bg-slate-950/70 p-2">
+            <canvas id="trajectoryCanvas" class="w-full h-full block"></canvas>
+            <div id="chartTooltip" class="pointer-events-none hidden absolute z-20 rounded-lg border border-slate-700 bg-slate-900/95 px-3 py-2 text-xs shadow-xl backdrop-blur"></div>
+          </div>
+        </div>
+
+        <!-- Daily Rolling Projection Table (CAP Analyzer Style) -->
+        <div class="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-5">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Daily 180-Day Rolling Projection Table</h2>
+              <p class="text-xs text-slate-400">Shows exact daily roll-offs from 180 days prior, incoming orders, expected approvals, and net Gold cushion</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-slate-400">Filter:</span>
+              <select id="tableFilter" class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none">
+                <option value="all">All Projected Days</option>
+                <option value="activity">Days With Roll-Off / Activity Only</option>
+                <option value="risk">Buffer / Risk Days Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 bg-slate-950/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <th class="py-3 px-3.5 whitespace-nowrap">Date</th>
+                  <th class="py-3 px-3 whitespace-nowrap">Expiring (180d Ago)</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">Roll-Off Split</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">New Orders</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">Reviews Appr.</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">180d Orders</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">180d Reviews</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">Review %</th>
+                  <th class="py-3 px-3 whitespace-nowrap text-right">Cushion to 90%</th>
+                  <th class="py-3 px-3.5 whitespace-nowrap text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="projectionTableBody" class="divide-y divide-slate-800/70 tabular-nums">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Policy Quick Reference Footer Note -->
+        <div class="rounded-xl border border-slate-800/80 bg-slate-900/40 px-4 py-3 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong class="text-slate-300">Amazon Vine Policy Notes:</strong>
+            Starting <strong class="text-slate-200">Jan 6, 2027</strong>, tier evaluation switches to a rolling 180-day window (<strong class="text-slate-200">≥80 reviews</strong> &amp; <strong class="text-slate-200">≥90%</strong> for Gold; <strong class="text-slate-200">≥80%</strong> active floor), and Delivery Verification enforces a two-strike rule against pre-delivery reviews.
+          </div>
+          <span class="text-[11px] text-slate-500">All parsing runs locally in your browser.</span>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /**
+     * Amazon Vine 180-Day Rolling Tier Analyzer
+     * Single-file local application using SheetJS + HTML5 Canvas + localStorage
+     */
+
+    // =========================================================================
+    // 1. STATE & STORAGE KEYS
+    // =========================================================================
+    const STORAGE_KEYS = {
+      REPORTS: 'vine_180d_reports_v1',
+      UNREVIEWED: 'vine_180d_unreviewed_v1',
+      MANUAL_ORDERS: 'vine_180d_manual_orders_v1',
+      CONFIG: 'vine_180d_config_v1',
+    };
+
+    const state = {
+      // Array of loaded file summaries: { fileName, orderCount, cancelCount, minDate, maxDate }
+      loadedFiles: [],
+      // Deduplicated net orders from uploaded .xlsx/.csv files:
+      // { orderNumber, asin, productName, orderDate (YYYY-MM-DD), shippedDate, etv }
+      reportOrders: [],
+      // Count of netted cancellations
+      cancelledCount: 0,
+      // List of unreviewed items matching report orders:
+      // { id (Order # or ASIN), expectedApprovalDate (YYYY-MM-DD or ''), note }
+      unreviewedItems: [],
+      // List of recent/planned orders not yet in .xlsx:
+      // { uid, orderDate (YYYY-MM-DD), name, status ('pending'|'approved'), expectedApprovalDate (YYYY-MM-DD or '') }
+      manualOrders: [],
+      // Configuration settings
+      config: {
+        asOfDate: getTodayLocalISO(),
+        windowDays: 180,
+        goldMinReviews: 80,
+        warnMinReviews: 83,
+        goldPct: 90.0,
+        warnPct: 91.5,
+        activeFloor: 80.0,
+        horizonDays: 21,
+        acctReviews: '',
+        acctPct: '',
+      },
+      // Computed daily projection rows
+      projectionRows: [],
+    };
+
+    // =========================================================================
+    // 2. DATE & UTILITY HELPERS
+    // =========================================================================
+    function getTodayLocalISO() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseDateToISO(raw) {
+      if (raw === null || raw === undefined || raw === '') return '';
+      // Handle Excel serial date numbers
+      if (typeof raw === 'number' && raw > 20000 && raw < 80000) {
+        const utcDays = Math.floor(raw - 25569);
+        const dt = new Date(utcDays * 86400 * 1000);
+        return dt.toISOString().slice(0, 10);
+      }
+      const str = String(raw).trim();
+      if (!str) return '';
+
+      // Already YYYY-MM-DD
+      const isoMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (isoMatch) {
+        return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+      }
+
+      // MM/DD/YYYY or M/D/YYYY (Amazon Vine Itemized Report standard format)
+      const usMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (usMatch) {
+        return `${usMatch[3]}-${usMatch[1].padStart(2, '0')}-${usMatch[2].padStart(2, '0')}`;
+      }
+
+      // Fallback JS Date parse
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime())) {
+        const y = parsed.getUTCFullYear();
+        const m = String(parsed.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(parsed.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      return '';
+    }
+
+    function addDaysISO(isoDate, deltaDays) {
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      return dt.toISOString().slice(0, 10);
+    }
+
+    function formatDisplayDate(isoDate) {
+      if (!isoDate) return '—';
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        weekday: 'short',
+        month: 'short',
+        day: '2-digit',
+      });
+    }
+
+    function formatShortDate(isoDate) {
+      if (!isoDate) return '—';
+      const [y, m, d] = isoDate.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      });
+    }
+
+    function showToast(message, type = 'success') {
+      const banner = document.getElementById('toastBanner');
+      const icon = document.getElementById('toastIcon');
+      const msg = document.getElementById('toastMessage');
+      msg.textContent = message;
+      icon.className =
+        type === 'error'
+          ? 'text-rose-400'
+          : type === 'warn'
+          ? 'text-amber-400'
+          : 'text-emerald-400';
+      banner.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3600);
+    }
+
+    // =========================================================================
+    // 3. PERSISTENCE (localStorage)
+    // =========================================================================
+    function saveStateToStorage() {
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.REPORTS,
+          JSON.stringify({
+            loadedFiles: state.loadedFiles,
+            reportOrders: state.reportOrders,
+            cancelledCount: state.cancelledCount,
+          })
+        );
+        localStorage.setItem(STORAGE_KEYS.UNREVIEWED, JSON.stringify(state.unreviewedItems));
+        localStorage.setItem(STORAGE_KEYS.MANUAL_ORDERS, JSON.stringify(state.manualOrders));
+        localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config));
+      } catch (err) {
+        console.warn('Unable to save to localStorage:', err);
+      }
+    }
+
+    function loadStateFromStorage() {
+      try {
+        const repRaw = localStorage.getItem(STORAGE_KEYS.REPORTS);
+        if (repRaw) {
+          const parsed = JSON.parse(repRaw);
+          state.loadedFiles = parsed.loadedFiles || [];
+          state.reportOrders = parsed.reportOrders || [];
+          state.cancelledCount = parsed.cancelledCount || 0;
+        }
+        const unrevRaw = localStorage.getItem(STORAGE_KEYS.UNREVIEWED);
+        if (unrevRaw) state.unreviewedItems = JSON.parse(unrevRaw) || [];
+
+        const manRaw = localStorage.getItem(STORAGE_KEYS.MANUAL_ORDERS);
+        if (manRaw) state.manualOrders = JSON.parse(manRaw) || [];
+
+        const cfgRaw = localStorage.getItem(STORAGE_KEYS.CONFIG);
+        if (cfgRaw) {
+          state.config = { ...state.config, ...JSON.parse(cfgRaw) };
+        }
+      } catch (err) {
+        console.warn('Error loading saved state:', err);
+      }
+    }
+
+    // =========================================================================
+    // 4. MULTI-FILE SHEETJS PARSER (.xlsx / .csv)
+    // =========================================================================
+    async function handleReportFileUpload(fileList) {
+      if (!fileList || fileList.length === 0) return;
+
+      // Preserve existing rows so uploading a 2nd year's file merges seamlessly
+      const rawRecords = [];
+      // Reconstruct raw records from existing state if present
+      state.reportOrders.forEach((o) => {
+        rawRecords.push({
+          orderNumber: o.orderNumber,
+          asin: o.asin,
+          productName: o.productName,
+          orderType: 'ORDER',
+          orderDate: o.orderDate,
+          shippedDate: o.shippedDate,
+          cancelledDate: '',
+          etv: o.etv,
+        });
+      });
+
+      const newFileSummaries = [...state.loadedFiles];
+      let filesProcessed = 0;
+
+      for (const file of fileList) {
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+          let fileOrderRows = 0;
+          let fileCancelRows = 0;
+          let minD = '';
+          let maxD = '';
+
+          workbook.SheetNames.forEach((sheetName) => {
+            const sheet = workbook.Sheets[sheetName];
+            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+            if (!rows || rows.length === 0) return;
+
+            // Locate header row containing "Order Number" & "Order Type"
+            let headerIdx = -1;
+            for (let i = 0; i < Math.min(rows.length, 25); i++) {
+              const normalized = rows[i].map((c) => String(c).trim().toLowerCase());
+              if (normalized.includes('order number') && normalized.includes('order type')) {
+                headerIdx = i;
+                break;
+              }
+            }
+            if (headerIdx === -1) return;
+
+            const headers = rows[headerIdx].map((c) => String(c).trim().toLowerCase());
+            const colIdx = {
+              orderNumber: headers.indexOf('order number'),
+              asin: headers.indexOf('asin'),
+              productName: headers.indexOf('product name'),
+              orderType: headers.indexOf('order type'),
+              orderDate: headers.indexOf('order date'),
+              shippedDate: headers.indexOf('shipped date'),
+              cancelledDate: headers.indexOf('cancelled date'),
+              etv: headers.findIndex((h) => h.includes('estimated tax value') || h === 'etv'),
+            };
+
+            for (let r = headerIdx + 1; r < rows.length; r++) {
+              const row = rows[r];
+              const orderNum = String(row[colIdx.orderNumber] || '').trim();
+              const orderType = String(row[colIdx.orderType] || '').trim().toUpperCase();
+              if (!orderNum || (orderType !== 'ORDER' && orderType !== 'CANCELLATION')) {
+                continue;
+              }
+
+              const oDate = parseDateToISO(row[colIdx.orderDate]);
+              if (!oDate) continue;
+
+              const sDate = colIdx.shippedDate >= 0 ? parseDateToISO(row[colIdx.shippedDate]) : '';
+              const cDate = colIdx.cancelledDate >= 0 ? parseDateToISO(row[colIdx.cancelledDate]) : '';
+              const asin = colIdx.asin >= 0 ? String(row[colIdx.asin] || '').trim() : '';
+              const pName = colIdx.productName >= 0 ? String(row[colIdx.productName] || '').trim() : '';
+              const etvRaw = colIdx.etv >= 0 ? parseFloat(String(row[colIdx.etv]).replace(/[^0-9.-]/g, '')) : 0;
+
+              rawRecords.push({
+                orderNumber: orderNum,
+                asin,
+                productName: pName,
+                orderType,
+                orderDate: oDate,
+                shippedDate: sDate,
+                cancelledDate: cDate,
+                etv: isNaN(etvRaw) ? 0 : etvRaw,
+              });
+
+              if (orderType === 'ORDER') fileOrderRows++;
+              if (orderType === 'CANCELLATION') fileCancelRows++;
+              if (!minD || oDate < minD) minD = oDate;
+              if (!maxD || oDate > maxD) maxD = oDate;
+            }
+          });
+
+          // Replace existing summary if same filename re-uploaded
+          const existingIdx = newFileSummaries.findIndex((f) => f.fileName === file.name);
+          const summaryObj = {
+            fileName: file.name,
+            orderCount: fileOrderRows,
+            cancelCount: fileCancelRows,
+            minDate: minD,
+            maxDate: maxD,
+          };
+          if (existingIdx >= 0) {
+            newFileSummaries[existingIdx] = summaryObj;
+          } else {
+            newFileSummaries.push(summaryObj);
+          }
+          filesProcessed++;
+        } catch (err) {
+          console.error('Error parsing file:', file.name, err);
+          showToast(`Failed to parse ${file.name}`, 'error');
+        }
+      }
+
+      if (filesProcessed > 0) {
+        consolidateReportRecords(rawRecords, newFileSummaries);
+        saveStateToStorage();
+        renderAll();
+        showToast(`Loaded ${filesProcessed} report file(s) (${state.reportOrders.length} net orders).`);
+      }
+    }
+
+    function consolidateReportRecords(rawRecords, fileSummaries) {
+      // Deduplicate by (orderNumber, orderType)
+      const orderMap = new Map();
+      const cancelledOrderNumbers = new Set();
+
+      rawRecords.forEach((rec) => {
+        if (rec.orderType === 'CANCELLATION') {
+          cancelledOrderNumbers.add(rec.orderNumber);
+        } else if (rec.orderType === 'ORDER') {
+          if (!orderMap.has(rec.orderNumber)) {
+            orderMap.set(rec.orderNumber, rec);
+          }
+        }
+      });
+
+      const netOrders = [];
+      let nettedCancels = 0;
+
+      orderMap.forEach((rec, orderNum) => {
+        if (cancelledOrderNumbers.has(orderNum)) {
+          nettedCancels++;
+        } else {
+          netOrders.push({
+            orderNumber: rec.orderNumber,
+            asin: rec.asin,
+            productName: rec.productName,
+            orderDate: rec.orderDate,
+            shippedDate: rec.shippedDate,
+            etv: rec.etv,
+          });
+        }
+      });
+
+      // Sort chronologically by orderDate
+      netOrders.sort((a, b) => a.orderDate.localeCompare(b.orderDate));
+
+      state.reportOrders = netOrders;
+      state.cancelledCount = (state.cancelledCount || 0) + nettedCancels;
+      // Recalculate exact cancelled count across rawRecords
+      state.cancelledCount = cancelledOrderNumbers.size;
+      state.loadedFiles = fileSummaries;
+    }
+
+    // =========================================================================
+    // 5. SAMPLE DATA GENERATOR (Realistic 200-Day Vine History)
+    // =========================================================================
+    function loadSampleData() {
+      const today = getTodayLocalISO();
+      const sampleOrders = [];
+      const sampleUnreviewed = [];
+
+      // Deterministic pseudo-random generator for clean repeatable sample
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return seed / 4294967296;
+      };
+
+      let seq = 1000;
+      for (let dOffset = -195; dOffset <= -1; dOffset++) {
+        const oDate = addDaysISO(today, dOffset);
+        // 0 to 4 orders per day (~2.1 avg -> ~380 orders in 180d)
+        const count = Math.floor(rand() * 4.2);
+        for (let i = 0; i < count; i++) {
+          seq++;
+          const orderNum = `113-${String(1000000 + seq)}-${String(2000000 + seq * 3)}`;
+          const asin = `B0SAMPLE${String(seq).padStart(2, '0')}`;
+          const isRecent = dOffset >= -14;
+          const isUnreviewed = (isRecent && rand() < 0.65) || (!isRecent && rand() < 0.04);
+
+          sampleOrders.push({
+            orderNumber: orderNum,
+            asin,
+            productName: `Sample Vine Product #${seq}`,
+            orderDate: oDate,
+            shippedDate: addDaysISO(oDate, 1),
+            etv: Number((12 + rand() * 65).toFixed(2)),
+          });
+
+          if (isUnreviewed) {
+            const expApproval = dOffset >= -7 ? addDaysISO(today, Math.floor(3 + rand() * 12)) : '';
+            sampleUnreviewed.push({
+              id: orderNum,
+              expectedApprovalDate: expApproval,
+              note: `Sample Vine Product #${seq}`,
+            });
+          }
+        }
+      }
+
+      state.reportOrders = sampleOrders;
+      state.cancelledCount = 11;
+      state.loadedFiles = [
+        {
+          fileName: 'Sample_Itemized_Report_180d_Demo.xlsx',
+          orderCount: sampleOrders.length + 11,
+          cancelCount: 11,
+          minDate: sampleOrders[0].orderDate,
+          maxDate: sampleOrders[sampleOrders.length - 1].orderDate,
+        },
+      ];
+      state.unreviewedItems = sampleUnreviewed;
+      state.manualOrders = [
+        {
+          uid: 'man-1',
+          orderDate: today,
+          name: 'Digital Voice Recorder (Pending Delivery)',
+          status: 'pending',
+          expectedApprovalDate: addDaysISO(today, 6),
+        },
+        {
+          uid: 'man-2',
+          orderDate: addDaysISO(today, -1),
+          name: 'USB-C Rechargeable Bike Light Set',
+          status: 'pending',
+          expectedApprovalDate: addDaysISO(today, 4),
+        },
+      ];
+      state.config.asOfDate = today;
+
+      saveStateToStorage();
+      renderAll();
+      showToast('Loaded realistic 180-day Vine sample dataset.');
+    }
+
+    // =========================================================================
+    // 6. CORE 180-DAY ROLLING PROJECTION ENGINE
+    // =========================================================================
+    function computeRollingProjection() {
+      const {
+        asOfDate,
+        windowDays,
+        goldMinReviews,
+        warnMinReviews,
+        goldPct,
+        warnPct,
+        activeFloor,
+        horizonDays,
+      } = state.config;
+
+      // Map unreviewed lookup by normalized Order Number or ASIN
+      const unrevLookup = new Map();
+      state.unreviewedItems.forEach((item) => {
+        const key = item.id.trim().toUpperCase();
+        if (key) unrevLookup.set(key, item);
+      });
+
+      // Build unified order pool combining .xlsx net orders + manual pending/approved orders
+      const unifiedOrders = [];
+
+      state.reportOrders.forEach((ord) => {
+        const byOrder = unrevLookup.get(ord.orderNumber.toUpperCase());
+        const byAsin = ord.asin ? unrevLookup.get(ord.asin.toUpperCase()) : null;
+        const match = byOrder || byAsin;
+
+        unifiedOrders.push({
+          orderDate: ord.orderDate,
+          isReviewed: !match,
+          expectedApprovalDate: match ? match.expectedApprovalDate || '' : '',
+          label: ord.productName || ord.orderNumber,
+        });
+      });
+
+      state.manualOrders.forEach((man) => {
+        const isRev = man.status === 'approved';
+        unifiedOrders.push({
+          orderDate: man.orderDate,
+          isReviewed: isRev,
+          expectedApprovalDate: !isRev ? man.expectedApprovalDate || '' : '',
+          label: man.name,
+        });
+      });
+
+      // Helper to evaluate window metrics on any target date D:
+      // Rolling window covers [D - (windowDays - 1), D] inclusive (180 calendar days)
+      const evaluateDay = (targetDate, prevDate) => {
+        const winStart = addDaysISO(targetDate, -(windowDays - 1));
+        const expiringOrderDate = addDaysISO(targetDate, -windowDays);
+
+        let totalOrders = 0;
+        let approvedReviews = 0;
+        let unreviewedInWindow = 0;
+
+        let expiringOrdersCount = 0;
+        let expiringReviewedCount = 0;
+        let expiringUnreviewedCount = 0;
+
+        let incomingNewOrders = 0;
+        let expectedApprovalsToday = 0;
+
+        unifiedOrders.forEach((item) => {
+          // Determine if item is reviewed as of targetDate
+          const reviewedAsOfTarget =
+            item.isReviewed ||
+            (item.expectedApprovalDate !== '' && item.expectedApprovalDate <= targetDate);
+
+          // Check if item expires today (ordered exactly windowDays ago)
+          if (item.orderDate === expiringOrderDate) {
+            expiringOrdersCount++;
+            if (reviewedAsOfTarget) {
+              expiringReviewedCount++;
+            } else {
+              expiringUnreviewedCount++;
+            }
+          }
+
+          // Check if item is a new order placed on targetDate
+          if (item.orderDate === targetDate) {
+            incomingNewOrders++;
+          }
+
+          // Check if item sits inside active [winStart, targetDate] window
+          if (item.orderDate >= winStart && item.orderDate <= targetDate) {
+            totalOrders++;
+            if (reviewedAsOfTarget) {
+              approvedReviews++;
+            } else {
+              unreviewedInWindow++;
+            }
+
+            // Count if review becomes approved on targetDate
+            if (
+              !item.isReviewed &&
+              item.expectedApprovalDate !== '' &&
+              item.expectedApprovalDate === targetDate
+            ) {
+              expectedApprovalsToday++;
+            }
+          }
+        });
+
+        const reviewPct = totalOrders > 0 ? (approvedReviews / totalOrders) * 100 : 100;
+
+        // Calculate Unreviewed Order Cushion to 90% Gold:
+        // If reviewPct >= goldPct: max additional unreviewed orders N such that approvedReviews / (totalOrders + N) >= goldPct/100
+        // => N = floor((approvedReviews / (goldPct/100)) - totalOrders)
+        // If reviewPct < goldPct: reviews needed R such that (approvedReviews + R) / totalOrders >= goldPct/100
+        // => R = ceil((goldPct/100) * totalOrders - approvedReviews)
+        const targetRatio = goldPct / 100;
+        let cushionOrders = 0;
+        let reviewsNeededForGold = 0;
+
+        if (totalOrders === 0) {
+          cushionOrders = 0;
+        } else if (reviewPct >= goldPct) {
+          cushionOrders = Math.max(0, Math.floor(approvedReviews / targetRatio - totalOrders));
+        } else {
+          reviewsNeededForGold = Math.max(1, Math.ceil(targetRatio * totalOrders - approvedReviews));
+          cushionOrders = -reviewsNeededForGold;
+        }
+
+        // Determine status level
+        let status = 'safe';
+        let statusLabel = 'Safe (Gold)';
+        if (totalOrders > 0 && reviewPct < activeFloor) {
+          status = 'floor_risk';
+          statusLabel = `Floor Risk (<${activeFloor.toFixed(0)}%)`;
+        } else if (reviewPct < goldPct || approvedReviews < goldMinReviews) {
+          status = 'below_gold';
+          statusLabel = 'Below Gold';
+        } else if (reviewPct < warnPct || approvedReviews < warnMinReviews) {
+          status = 'approaching';
+          statusLabel = 'Approaching Buffer';
+        }
+
+        return {
+          date: targetDate,
+          winStart,
+          expiringOrderDate,
+          expiringOrdersCount,
+          expiringReviewedCount,
+          expiringUnreviewedCount,
+          incomingNewOrders,
+          expectedApprovalsToday,
+          totalOrders,
+          approvedReviews,
+          unreviewedInWindow,
+          reviewPct,
+          cushionOrders,
+          reviewsNeededForGold,
+          status,
+          statusLabel,
+        };
+      };
+
+      const rows = [];
+      for (let step = 0; step <= horizonDays; step++) {
+        const d = addDaysISO(asOfDate, step);
+        const prev = step > 0 ? addDaysISO(asOfDate, step - 1) : '';
+        rows.push(evaluateDay(d, prev));
+      }
+
+      state.projectionRows = rows;
+    }
+
+    // =========================================================================
+    // 7. RENDERING FUNCTIONS (KPIs, Lists, Chart, Table)
+    // =========================================================================
+    function renderAll() {
+      syncInputsFromConfig();
+      computeRollingProjection();
+      renderFileSummaries();
+      renderUnreviewedList();
+      renderManualOrdersList();
+      renderKpiCards();
+      renderProjectionTable();
+      renderTrajectoryChart();
+    }
+
+    function syncInputsFromConfig() {
+      const c = state.config;
+      document.getElementById('cfgAsOfDate').value = c.asOfDate;
+      document.getElementById('cfgWindowDays').value = c.windowDays;
+      document.getElementById('cfgGoldMinReviews').value = c.goldMinReviews;
+      document.getElementById('cfgWarnMinReviews').value = c.warnMinReviews;
+      document.getElementById('cfgGoldPct').value = c.goldPct;
+      document.getElementById('cfgWarnPct').value = c.warnPct;
+      document.getElementById('cfgActiveFloor').value = Number(c.activeFloor).toFixed(1);
+      document.getElementById('cfgHorizonDays').value = String(c.horizonDays);
+      document.getElementById('cfgAcctReviews').value = c.acctReviews;
+      document.getElementById('cfgAcctPct').value = c.acctPct;
+
+      const manDateInput = document.getElementById('inManOrderDate');
+      if (!manDateInput.value) {
+        manDateInput.value = c.asOfDate;
+      }
+    }
+
+    function renderFileSummaries() {
+      const container = document.getElementById('loadedFilesList');
+      if (state.loadedFiles.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-slate-400">
+            No report files loaded yet. Upload your <code class="text-slate-300">.xlsx</code> report or click <strong class="text-slate-200">Load Sample Data</strong>.
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = state.loadedFiles
+        .map(
+          (f) => `
+          <div class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
+            <div class="min-w-0 pr-2">
+              <div class="truncate font-medium text-slate-200" title="${escapeHtml(f.fileName)}">${escapeHtml(f.fileName)}</div>
+              <div class="text-[11px] text-slate-400 tabular-nums">
+                ${f.minDate || '—'} → ${f.maxDate || '—'} · ${f.orderCount} orders (${f.cancelCount} cancels)
+              </div>
+            </div>
+            <span class="shrink-0 rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              Parsed
+            </span>
+          </div>`
+        )
+        .join('');
+    }
+
+    function renderUnreviewedList() {
+      const container = document.getElementById('unreviewedListContainer');
+      const badge = document.getElementById('unreviewedCountBadge');
+      badge.textContent = `${state.unreviewedItems.length} item${state.unreviewedItems.length === 1 ? '' : 's'}`;
+
+      if (state.unreviewedItems.length === 0) {
+        container.innerHTML = `<div class="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-2 text-slate-500">No awaiting-review items listed (100% of .xlsx orders counted as approved).</div>`;
+        return;
+      }
+
+      container.innerHTML = state.unreviewedItems
+        .map(
+          (item, idx) => `
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono text-[11px] font-semibold text-amber-300 truncate">${escapeHtml(item.id)}</span>
+                ${
+                  item.expectedApprovalDate
+                    ? `<span class="rounded bg-indigo-500/15 px-1.5 py-0.2 text-[10px] text-indigo-300 tabular-nums">Appr: ${item.expectedApprovalDate}</span>`
+                    : ''
+                }
+              </div>
+              ${item.note ? `<div class="truncate text-[11px] text-slate-400">${escapeHtml(item.note)}</div>` : ''}
+            </div>
+            <button type="button" onclick="removeUnreviewedItem(${idx})" class="shrink-0 rounded px-1.5 py-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300 transition" title="Mark Approved / Remove">
+              ✕
+            </button>
+          </div>`
+        )
+        .join('');
+    }
+
+    function renderManualOrdersList() {
+      const container = document.getElementById('manualOrdersContainer');
+      const badge = document.getElementById('manualOrdersBadge');
+      badge.textContent = `${state.manualOrders.length} order${state.manualOrders.length === 1 ? '' : 's'}`;
+
+      if (state.manualOrders.length === 0) {
+        container.innerHTML = `<div class="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-2 text-slate-500">No unposted/planned manual orders added.</div>`;
+        return;
+      }
+
+      container.innerHTML = state.manualOrders
+        .map(
+          (man, idx) => `
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] font-semibold text-slate-300 tabular-nums">${man.orderDate}</span>
+                <span class="rounded px-1.5 py-0.2 text-[10px] font-medium ${
+                  man.status === 'approved'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-300'
+                }">
+                  ${man.status === 'approved' ? 'Approved' : 'Pending'}
+                </span>
+                ${
+                  man.status === 'pending' && man.expectedApprovalDate
+                    ? `<span class="text-[10px] text-indigo-300 tabular-nums">→ ${man.expectedApprovalDate}</span>`
+                    : ''
+                }
+              </div>
+              <div class="truncate text-[11px] text-slate-400">${escapeHtml(man.name)}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="toggleManualOrderStatus(${idx})" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800" title="Toggle Approved/Pending">
+                Toggle
+              </button>
+              <button type="button" onclick="removeManualOrder(${idx})" class="rounded px-1.5 py-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300" title="Remove">
+                ✕
+              </button>
+            </div>
+          </div>`
+        )
+        .join('');
+    }
+
+    function renderKpiCards() {
+      const todayRow = state.projectionRows[0];
+      if (!todayRow) return;
+
+      const c = state.config;
+      document.getElementById('kpiCancelledBadge').textContent = `${state.cancelledCount} cancels netted`;
+      document.getElementById('kpiNetOrders').textContent = todayRow.totalOrders.toLocaleString();
+      document.getElementById('kpiOrdersSub').textContent = `${formatShortDate(todayRow.winStart)} → ${formatShortDate(todayRow.date)}`;
+
+      document.getElementById('kpiMinReqBadge').textContent = `Min: ${c.goldMinReviews}`;
+      document.getElementById('kpiApprovedReviews').textContent = todayRow.approvedReviews.toLocaleString();
+
+      const revDiff = todayRow.approvedReviews - c.goldMinReviews;
+      const revSurplusEl = document.getElementById('kpiReviewSurplus');
+      revSurplusEl.textContent = `${revDiff >= 0 ? '+' : ''}${revDiff} vs min`;
+      revSurplusEl.className = `text-xs font-semibold tabular-nums ${
+        revDiff >= 0 ? 'text-emerald-400' : 'text-rose-400'
+      }`;
+      document.getElementById('kpiUnreviewedSub').textContent = `${todayRow.unreviewedInWindow} awaiting review in window`;
+
+      document.getElementById('kpiTargetBadge').textContent = `Gold: ${Number(c.goldPct).toFixed(1)}%`;
+      document.getElementById('kpiReviewPct').textContent = `${todayRow.reviewPct.toFixed(2)}%`;
+
+      const pctDiff = todayRow.reviewPct - c.goldPct;
+      const pctSpreadEl = document.getElementById('kpiPctSpread');
+      pctSpreadEl.textContent = `${pctDiff >= 0 ? '+' : ''}${pctDiff.toFixed(2)}%`;
+      pctSpreadEl.className = `text-xs font-semibold tabular-nums ${
+        pctDiff >= 0 ? 'text-emerald-400' : 'text-rose-400'
+      }`;
+
+      const floorDiff = todayRow.reviewPct - c.activeFloor;
+      document.getElementById('kpiFloorSub').textContent = `Active floor: ${Number(c.activeFloor).toFixed(1)}% (${
+        floorDiff >= 0 ? '+' : ''
+      }${floorDiff.toFixed(2)}%)`;
+
+      const cushionEl = document.getElementById('kpiCushionValue');
+      const cushionSubEl = document.getElementById('kpiCushionSub');
+      if (todayRow.cushionOrders >= 0) {
+        cushionEl.textContent = `+${todayRow.cushionOrders} orders`;
+        cushionEl.className = 'mt-2 text-2xl font-bold text-emerald-400 tabular-nums';
+        cushionSubEl.textContent = 'Unreviewed orders absorbable before 90.0%';
+      } else {
+        cushionEl.textContent = `Need ${todayRow.reviewsNeededForGold} rev`;
+        cushionEl.className = 'mt-2 text-2xl font-bold text-rose-400 tabular-nums';
+        cushionSubEl.textContent = 'Approved reviews needed to reach 90.0%';
+      }
+
+      // Status Badge & Headline
+      const badgeEl = document.getElementById('kpiStatusBadge');
+      const headlineEl = document.getElementById('kpiStatusHeadline');
+      badgeEl.textContent = todayRow.statusLabel;
+
+      if (todayRow.status === 'safe') {
+        badgeEl.className =
+          'rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300';
+        headlineEl.textContent = 'Gold & Active standing healthy';
+      } else if (todayRow.status === 'approaching') {
+        badgeEl.className =
+          'rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300';
+        headlineEl.textContent = 'Inside warning buffer — submit reviews';
+      } else if (todayRow.status === 'below_gold') {
+        badgeEl.className =
+          'rounded-full border border-rose-500/30 bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300';
+        headlineEl.textContent = 'Below 90% / 80-review Gold bar';
+      } else {
+        badgeEl.className =
+          'rounded-full border border-rose-500/40 bg-rose-500/25 px-2.5 py-0.5 text-xs font-semibold text-rose-200';
+        headlineEl.textContent = `Below ${Number(c.activeFloor).toFixed(0)}% Active Account Floor`;
+      }
+
+      document.getElementById(
+        'kpiNextRollSub'
+      ).textContent = `Today roll-off (${todayRow.expiringOrderDate.slice(5)}): ${todayRow.expiringOrdersCount} orders`;
+
+      // Optional Account Cross-Check Delta
+      const acctDeltaEl = document.getElementById('accountDeltaBadge');
+      const acctRev = parseFloat(c.acctReviews);
+      const acctPct = parseFloat(c.acctPct);
+      if (!isNaN(acctRev) || !isNaN(acctPct)) {
+        const parts = [];
+        if (!isNaN(acctRev)) {
+          const dRev = todayRow.approvedReviews - acctRev;
+          parts.push(`Rev Δ: ${dRev >= 0 ? '+' : ''}${dRev}`);
+        }
+        if (!isNaN(acctPct)) {
+          const dPct = todayRow.reviewPct - acctPct;
+          parts.push(`% Δ: ${dPct >= 0 ? '+' : ''}${dPct.toFixed(2)}%`);
+        }
+        acctDeltaEl.textContent = parts.join(' | ');
+        acctDeltaEl.className = 'text-[11px] font-semibold text-indigo-300 tabular-nums';
+      } else {
+        acctDeltaEl.textContent = 'Not set';
+        acctDeltaEl.className = 'text-[11px] text-slate-400 tabular-nums';
+      }
+    }
+
+    function renderProjectionTable() {
+      const tbody = document.getElementById('projectionTableBody');
+      const filter = document.getElementById('tableFilter').value;
+
+      const filteredRows = state.projectionRows.filter((row, idx) => {
+        if (idx === 0) return true; // Always show As-Of Day 0
+        if (filter === 'activity') {
+          return (
+            row.expiringOrdersCount > 0 ||
+            row.incomingNewOrders > 0 ||
+            row.expectedApprovalsToday > 0
+          );
+        }
+        if (filter === 'risk') {
+          return row.status !== 'safe';
+        }
+        return true;
+      });
+
+      if (filteredRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-slate-500">No days match the selected filter.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filteredRows
+        .map((row) => {
+          const isToday = row.date === state.config.asOfDate;
+          const isPolicyLaunch = row.date === '2027-01-06';
+
+          let badgeHtml = '';
+          if (row.status === 'safe') {
+            badgeHtml = `<span class="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">Safe</span>`;
+          } else if (row.status === 'approaching') {
+            badgeHtml = `<span class="inline-block rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">Buffer</span>`;
+          } else if (row.status === 'below_gold') {
+            badgeHtml = `<span class="inline-block rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">Below Gold</span>`;
+          } else {
+            badgeHtml = `<span class="inline-block rounded-full border border-rose-500/40 bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-200">Floor Risk</span>`;
+          }
+
+          const cushionHtml =
+            row.cushionOrders >= 0
+              ? `<span class="text-emerald-400 font-medium">+${row.cushionOrders}</span>`
+              : `<span class="text-rose-400 font-semibold">-${row.reviewsNeededForGold} rev</span>`;
+
+          const pctColor =
+            row.status === 'safe'
+              ? 'text-white font-semibold'
+              : row.status === 'approaching'
+              ? 'text-amber-300 font-semibold'
+              : 'text-rose-400 font-bold';
+
+          return `
+            <tr class="${
+              isToday
+                ? 'bg-indigo-950/35 hover:bg-indigo-950/50'
+                : 'hover:bg-slate-800/40'
+            } transition-colors">
+              <td class="py-2.5 px-3.5 whitespace-nowrap">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-medium text-slate-200">${formatDisplayDate(row.date)}</span>
+                  ${
+                    isToday
+                      ? `<span class="rounded bg-indigo-500/25 px-1.5 py-0.2 text-[10px] font-semibold text-indigo-300">As-Of</span>`
+                      : ''
+                  }
+                  ${
+                    isPolicyLaunch
+                      ? `<span class="rounded bg-amber-500/25 px-1.5 py-0.2 text-[10px] font-semibold text-amber-300">Jan 6 Launch</span>`
+                      : ''
+                  }
+                </div>
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-slate-400">
+                ${formatDisplayDate(row.expiringOrderDate)}
+                <span class="text-slate-300 font-medium">(${row.expiringOrdersCount})</span>
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right text-slate-400">
+                ${
+                  row.expiringOrdersCount > 0
+                    ? `<span class="text-slate-300">${row.expiringReviewedCount} rev</span> / <span class="${
+                        row.expiringUnreviewedCount > 0 ? 'text-amber-300 font-medium' : 'text-slate-500'
+                      }">${row.expiringUnreviewedCount} unrev</span>`
+                    : '—'
+                }
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right ${
+                row.incomingNewOrders > 0 ? 'text-indigo-300 font-medium' : 'text-slate-500'
+              }">
+                ${row.incomingNewOrders > 0 ? `+${row.incomingNewOrders}` : '0'}
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right ${
+                row.expectedApprovalsToday > 0 ? 'text-emerald-400 font-medium' : 'text-slate-500'
+              }">
+                ${row.expectedApprovalsToday > 0 ? `+${row.expectedApprovalsToday}` : '0'}
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right text-slate-200 font-medium">
+                ${row.totalOrders}
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right text-slate-200 font-medium">
+                ${row.approvedReviews}
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right ${pctColor}">
+                ${row.reviewPct.toFixed(2)}%
+              </td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right">
+                ${cushionHtml}
+              </td>
+              <td class="py-2.5 px-3.5 whitespace-nowrap text-center">
+                ${badgeHtml}
+              </td>
+            </tr>`;
+        })
+        .join('');
+    }
+
+    // =========================================================================
+    // 8. INTERACTIVE CANVAS LINE CHART
+    // =========================================================================
+    let chartPointCoords = [];
+
+    function renderTrajectoryChart() {
+      const canvas = document.getElementById('trajectoryCanvas');
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.max(300, rect.width - 16);
+      const height = Math.max(200, rect.height - 16);
+
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, width, height);
+
+      const rows = state.projectionRows;
+      if (!rows || rows.length === 0) return;
+
+      const { goldPct, warnPct, activeFloor } = state.config;
+      const pad = { top: 20, right: 24, bottom: 32, left: 48 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      // Determine Y-axis bounds dynamically while ensuring floor & 100% are visible
+      const minDataPct = Math.min(...rows.map((r) => r.reviewPct), activeFloor - 2);
+      const yMin = Math.max(0, Math.floor((minDataPct - 2) / 5) * 5);
+      const yMax = 100;
+
+      const getX = (idx) =>
+        pad.left + (rows.length > 1 ? (idx / (rows.length - 1)) * plotW : plotW / 2);
+      const getY = (pct) =>
+        pad.top + ((yMax - pct) / Math.max(1, yMax - yMin)) * plotH;
+
+      // Draw horizontal gridlines
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.font = '11px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+
+      const stepY = yMax - yMin <= 25 ? 5 : 10;
+      for (let val = yMin; val <= yMax; val += stepY) {
+        const y = getY(val);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.stroke();
+        ctx.fillText(`${val}%`, pad.left - 8, y);
+      }
+
+      // Draw reference threshold lines
+      const drawRefLine = (val, color, dashed = true) => {
+        if (val < yMin || val > yMax) return;
+        const y = getY(val);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        if (dashed) ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawRefLine(warnPct, '#fbbf24', true); // Amber Warning
+      drawRefLine(goldPct, '#34d399', true); // Emerald Gold 90%
+      drawRefLine(activeFloor, '#f43f5e', false); // Rose Active Floor 80%
+
+      // X-axis date labels
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#94a3b8';
+      const labelStep = Math.max(1, Math.ceil(rows.length / 7));
+      rows.forEach((r, idx) => {
+        if (idx % labelStep === 0 || idx === rows.length - 1) {
+          const x = getX(idx);
+          ctx.fillText(r.date.slice(5), x, pad.top + plotH + 10);
+        }
+      });
+
+      // Area fill under Review % line
+      const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
+      grad.addColorStop(0, 'rgba(99, 102, 241, 0.28)');
+      grad.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
+
+      ctx.beginPath();
+      rows.forEach((r, idx) => {
+        const x = getX(idx);
+        const y = getY(r.reviewPct);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(getX(rows.length - 1), pad.top + plotH);
+      ctx.lineTo(getX(0), pad.top + plotH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Main Review % trajectory line
+      ctx.beginPath();
+      rows.forEach((r, idx) => {
+        const x = getX(idx);
+        const y = getY(r.reviewPct);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#818cf8';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Plot points and store coordinates for hover tooltip
+      chartPointCoords = [];
+      rows.forEach((r, idx) => {
+        const x = getX(idx);
+        const y = getY(r.reviewPct);
+        chartPointCoords.push({ x, y, row: r });
+
+        ctx.beginPath();
+        ctx.arc(x, y, rows.length <= 31 ? 3.5 : 2.5, 0, Math.PI * 2);
+        ctx.fillStyle =
+          r.status === 'safe'
+            ? '#34d399'
+            : r.status === 'approaching'
+            ? '#fbbf24'
+            : '#f43f5e';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      });
+    }
+
+    // Hover Tooltip Handler for Chart
+    function initChartTooltip() {
+      const canvas = document.getElementById('trajectoryCanvas');
+      const tooltip = document.getElementById('chartTooltip');
+
+      const handleMove = (clientX, clientY) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = clientX - rect.left;
+        const my = clientY - rect.top;
+
+        let nearest = null;
+        let minDist = 28;
+        chartPointCoords.forEach((pt) => {
+          const dist = Math.hypot(pt.x - mx, pt.y - my);
+          if (dist < minDist) {
+            minDist = dist;
+            nearest = pt;
+          }
+        });
+
+        if (nearest) {
+          const r = nearest.row;
+          tooltip.innerHTML = `
+            <div class="font-semibold text-white mb-1">${formatDisplayDate(r.date)} (${r.date})</div>
+            <div class="text-slate-300 tabular-nums">Review Rate: <strong class="text-indigo-300">${r.reviewPct.toFixed(2)}%</strong> (${r.approvedReviews}/${r.totalOrders})</div>
+            <div class="text-slate-400 tabular-nums">180d Roll-Off: ${r.expiringOrdersCount} orders (${r.expiringReviewedCount} rev / ${r.expiringUnreviewedCount} unrev)</div>
+            <div class="text-slate-400 tabular-nums">Gold Cushion: ${
+              r.cushionOrders >= 0 ? `+${r.cushionOrders} orders` : `Need ${r.reviewsNeededForGold} reviews`
+            }</div>
+          `;
+          tooltip.classList.remove('hidden');
+          const leftPos = Math.min(rect.width - 230, Math.max(8, nearest.x - 90));
+          const topPos = Math.max(8, nearest.y - 84);
+          tooltip.style.left = `${leftPos}px`;
+          tooltip.style.top = `${topPos}px`;
+        } else {
+          tooltip.classList.add('hidden');
+        }
+      };
+
+      canvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+      canvas.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+      canvas.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches && e.touches[0]) {
+            handleMove(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    // =========================================================================
+    // 9. CSV & JSON EXPORTS
+    // =========================================================================
+    function exportProjectionCsv() {
+      if (!state.projectionRows || state.projectionRows.length === 0) {
+        showToast('No projection rows available to export.', 'warn');
+        return;
+      }
+
+      const headers = [
+        'Date',
+        'Window Start (180d)',
+        'Expiring Order Date',
+        'Expiring Orders',
+        'Expiring Reviewed',
+        'Expiring Unreviewed',
+        'Incoming New Orders',
+        'Expected Reviews Approved',
+        'Rolling 180d Net Orders',
+        'Rolling 180d Approved Reviews',
+        'Awaiting Review In Window',
+        'Projected Review %',
+        'Unreviewed Cushion To 90%',
+        'Status',
+      ];
+
+      const lines = [headers.join(',')];
+      state.projectionRows.forEach((r) => {
+        const rowVals = [
+          r.date,
+          r.winStart,
+          r.expiringOrderDate,
+          r.expiringOrdersCount,
+          r.expiringReviewedCount,
+          r.expiringUnreviewedCount,
+          r.incomingNewOrders,
+          r.expectedApprovalsToday,
+          r.totalOrders,
+          r.approvedReviews,
+          r.unreviewedInWindow,
+          r.reviewPct.toFixed(2),
+          r.cushionOrders,
+          `"${r.statusLabel}"`,
+        ];
+        lines.push(rowVals.join(','));
+      });
+
+      const csvContent = lines.join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `vine_180d_tier_projection_${state.config.asOfDate}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast(`Exported vine_180d_tier_projection_${state.config.asOfDate}.csv`);
+    }
+
+    function exportBackupJson() {
+      const backup = {
+        exportedAt: new Date().toISOString(),
+        config: state.config,
+        unreviewedItems: state.unreviewedItems,
+        manualOrders: state.manualOrders,
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `vine_180d_lists_backup_${state.config.asOfDate}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast('Exported JSON backup of your lists and settings.');
+    }
+
+    async function restoreBackupJson(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (data.config) state.config = { ...state.config, ...data.config };
+        if (Array.isArray(data.unreviewedItems)) state.unreviewedItems = data.unreviewedItems;
+        if (Array.isArray(data.manualOrders)) state.manualOrders = data.manualOrders;
+        saveStateToStorage();
+        renderAll();
+        showToast('Restored lists and settings from JSON backup.');
+      } catch (err) {
+        showToast('Invalid JSON backup file.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 10. EVENT LISTENERS & MUTATION HELPERS
+    // =========================================================================
+    window.removeUnreviewedItem = function (idx) {
+      state.unreviewedItems.splice(idx, 1);
+      saveStateToStorage();
+      renderAll();
+      showToast('Item marked approved & removed from awaiting list.');
+    };
+
+    window.toggleManualOrderStatus = function (idx) {
+      const item = state.manualOrders[idx];
+      if (!item) return;
+      item.status = item.status === 'approved' ? 'pending' : 'approved';
+      saveStateToStorage();
+      renderAll();
+    };
+
+    window.removeManualOrder = function (idx) {
+      state.manualOrders.splice(idx, 1);
+      saveStateToStorage();
+      renderAll();
+    };
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function bindEvents() {
+      // File upload & drag-drop
+      const fileInput = document.getElementById('inputReportFiles');
+      const dropZone = document.getElementById('dropZone');
+
+      fileInput.addEventListener('change', (e) => {
+        handleReportFileUpload(e.target.files);
+        fileInput.value = '';
+      });
+
+      dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-indigo-500', 'bg-slate-900');
+      });
+      dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('border-indigo-500', 'bg-slate-900');
+      });
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-indigo-500', 'bg-slate-900');
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleReportFileUpload(e.dataTransfer.files);
+        }
+      });
+
+      document.getElementById('btnClearReports').addEventListener('click', () => {
+        state.loadedFiles = [];
+        state.reportOrders = [];
+        state.cancelledCount = 0;
+        saveStateToStorage();
+        renderAll();
+        showToast('Cleared loaded report files.');
+      });
+
+      // Header buttons
+      document.getElementById('btnLoadSample').addEventListener('click', loadSampleData);
+      document.getElementById('btnExportCsv').addEventListener('click', exportProjectionCsv);
+      document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
+      document.getElementById('inputRestoreJson').addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          restoreBackupJson(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+
+      // Policy & Window Inputs
+      const bindConfigInput = (id, key, parser = (v) => v) => {
+        document.getElementById(id).addEventListener('change', (e) => {
+          state.config[key] = parser(e.target.value);
+          saveStateToStorage();
+          renderAll();
+        });
+      };
+
+      bindConfigInput('cfgAsOfDate', 'asOfDate', (v) => v || getTodayLocalISO());
+      bindConfigInput('cfgWindowDays', 'windowDays', (v) => Math.max(1, parseInt(v, 10) || 180));
+      bindConfigInput('cfgGoldMinReviews', 'goldMinReviews', (v) => Math.max(1, parseInt(v, 10) || 80));
+      bindConfigInput('cfgWarnMinReviews', 'warnMinReviews', (v) => Math.max(1, parseInt(v, 10) || 83));
+      bindConfigInput('cfgGoldPct', 'goldPct', (v) => Math.min(100, Math.max(1, parseFloat(v) || 90.0)));
+      bindConfigInput('cfgWarnPct', 'warnPct', (v) => Math.min(100, Math.max(1, parseFloat(v) || 91.5)));
+      bindConfigInput('cfgActiveFloor', 'activeFloor', (v) => parseFloat(v) || 80.0);
+      bindConfigInput('cfgHorizonDays', 'horizonDays', (v) => parseInt(v, 10) || 21);
+      bindConfigInput('cfgAcctReviews', 'acctReviews', (v) => v);
+      bindConfigInput('cfgAcctPct', 'acctPct', (v) => v);
+
+      document.getElementById('btnJumpJan6').addEventListener('click', () => {
+        state.config.asOfDate = '2027-01-06';
+        state.config.activeFloor = 80.0;
+        saveStateToStorage();
+        renderAll();
+        showToast('Jumped As-Of Date to Jan 6, 2027 (Rolling 180d Policy Launch).');
+      });
+
+      // Add Unreviewed Item Form
+      document.getElementById('formAddUnreviewed').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const idVal = document.getElementById('inUnrevId').value.trim();
+        const expVal = document.getElementById('inUnrevExpDate').value;
+        const noteVal = document.getElementById('inUnrevNote').value.trim();
+        if (!idVal) return;
+
+        // Avoid duplicates
+        const existing = state.unreviewedItems.find(
+          (item) => item.id.toUpperCase() === idVal.toUpperCase()
+        );
+        if (existing) {
+          existing.expectedApprovalDate = expVal;
+          if (noteVal) existing.note = noteVal;
+        } else {
+          state.unreviewedItems.unshift({
+            id: idVal,
+            expectedApprovalDate: expVal,
+            note: noteVal,
+          });
+        }
+
+        document.getElementById('inUnrevId').value = '';
+        document.getElementById('inUnrevExpDate').value = '';
+        document.getElementById('inUnrevNote').value = '';
+
+        saveStateToStorage();
+        renderAll();
+        showToast(`Added ${idVal} to Awaiting Review list.`);
+      });
+
+      // Bulk Add Unreviewed
+      document.getElementById('btnBulkAddUnrev').addEventListener('click', () => {
+        const raw = document.getElementById('bulkUnrevText').value;
+        const lines = raw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) return;
+
+        let added = 0;
+        lines.forEach((line) => {
+          const exists = state.unreviewedItems.some(
+            (i) => i.id.toUpperCase() === line.toUpperCase()
+          );
+          if (!exists) {
+            state.unreviewedItems.unshift({ id: line, expectedApprovalDate: '', note: '' });
+            added++;
+          }
+        });
+        document.getElementById('bulkUnrevText').value = '';
+        saveStateToStorage();
+        renderAll();
+        showToast(`Added ${added} item(s) to Awaiting Review list.`);
+      });
+
+      // Add Manual Pending/Planned Order
+      document.getElementById('formAddManualOrder').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const oDate = document.getElementById('inManOrderDate').value || state.config.asOfDate;
+        const status = document.getElementById('inManStatus').value;
+        const name = document.getElementById('inManName').value.trim();
+        const expAppr = document.getElementById('inManExpApproval').value;
+        if (!name) return;
+
+        state.manualOrders.unshift({
+          uid: `man-${Date.now()}`,
+          orderDate: oDate,
+          name,
+          status,
+          expectedApprovalDate: status === 'pending' ? expAppr : '',
+        });
+
+        document.getElementById('inManName').value = '';
+        document.getElementById('inManExpApproval').value = '';
+
+        saveStateToStorage();
+        renderAll();
+        showToast('Added manual order to 180-day projection.');
+      });
+
+      // Table Filter
+      document.getElementById('tableFilter').addEventListener('change', renderProjectionTable);
+
+      // Responsive Canvas Redraw
+      window.addEventListener('resize', () => {
+        renderTrajectoryChart();
+      });
+    }
+
+    // =========================================================================
+    // 11. BOOTSTRAP
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadStateFromStorage();
+      bindEvents();
+      initChartTooltip();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
